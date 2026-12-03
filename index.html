@@ -408,6 +408,12 @@
       document.querySelectorAll('[data-card]').forEach(card =>
         card.addEventListener('click', (e) => { if (!e.target.closest('.add-btn')) openDetail(card.dataset.id); })
       );
+      // Build-Your-Own-Bundle promo card (first in the grid)
+      const byoCard = document.createElement('div');
+      byoCard.className = 'relative flex flex-col justify-center text-center rounded-lg border-2 border-dashed border-hiviz bg-black/50 backdrop-blur-sm p-6 cursor-pointer transition hover:bg-black/70';
+      byoCard.innerHTML = '<span class="absolute -top-3 left-1/2 -translate-x-1/2 bg-hiviz text-ink text-[11px] font-extrabold uppercase tracking-wide px-3 py-1 rounded-full whitespace-nowrap">Mix &amp; Match</span><p class="font-display text-2xl uppercase text-white mt-2">Build Your Own Bundle</p><p class="text-sm text-gray-300 mt-2">Pick any 3 or more items and save <span class="text-hiviz font-bold">10%</span>.</p><button type="button" class="mt-5 w-full py-3 bg-hiviz hover:bg-hiviz-dark text-ink font-extrabold uppercase tracking-wide rounded-sm">Build Yours</button>';
+      byoCard.addEventListener('click', openBuilder);
+      tierGrid.prepend(byoCard);
     }
 
     function giftKey(g) { return g ? g.type + (g.saying ? ':' + g.saying : '') : ''; }
@@ -449,11 +455,20 @@
     }
     // Box or bundle = flat $30/order (Australia-wide); accessories $10 each unless a
     // box/bundle is in the order (then they ride along free in the same parcel).
+    function flatItems() {
+      const out = [];
+      cart.forEach(c => {
+        if (c.isByo && c.items) c.items.forEach(it => out.push({ id: it.id, qty: it.qty * c.qty }));
+        else out.push({ id: c.id, qty: c.qty });
+      });
+      return out;
+    }
     function cartPostage() {
-      if (!cart.length) return 0;
-      const hasBoxOrBundle = cart.some(c => c.id === 'mitre-boss' || c.id === 'boss-bundle' || c.id === 'ultimate-bundle');
-      if (hasBoxOrBundle) return 30;
-      return Math.ceil(cart.reduce((s, c) => s + c.qty, 0) / 4) * 10;
+      const items = flatItems();
+      if (!items.length) return 0;
+      if (items.some(c => c.id === 'mitre-boss' || c.id === 'boss-bundle' || c.id === 'ultimate-bundle')) return 30;
+      if (items.some(c => c.id === 'saw')) return 15;
+      return Math.ceil(items.reduce((s, c) => s + c.qty, 0) / 4) * 10;
     }
     function cartTotal() {
       return cartSubtotal() + cartPostage();
@@ -481,6 +496,7 @@
           </div>
           <div class="flex-1 min-w-0">
             <p class="font-bold text-sm leading-tight text-white">${c.name}</p>
+            ${c.isByo ? `<p class="text-xs text-hiviz font-semibold">10% bundle: ${c.items.map(i => i.qty + 'x ' + (i.id === 'koozie' && i.saying ? 'Koozie (' + i.saying + ')' : (PRODUCTS.find(p => p.id === i.id) || { name: i.id }).name)).join(', ')}</p>` : ''}
             ${c.variant ? `<p class="text-xs text-hiviz font-semibold">${c.variant}</p>` : ''}
             ${c.gift ? `<p class="text-xs text-hiviz">+ Free gift: ${giftLabelClient(c.gift)}</p>` : ''}
             ${c.addon ? `<p class="text-xs text-hiviz">+ Added: ${giftLabelClient(c.addon)} (+$10)</p>` : ''}
@@ -610,6 +626,91 @@
       document.body.style.overflow = 'hidden';
     }
 
+    // ---------- Build Your Own Bundle ----------
+    let builderModal = null, byoQty = {}, byoSaying = {};
+    function byoEligible() { return PRODUCTS.filter(p => p.id !== 'boss-bundle' && p.id !== 'ultimate-bundle'); }
+    function buildBuilderModal() {
+      builderModal = document.createElement('div');
+      builderModal.id = 'builderModal';
+      builderModal.className = 'fixed inset-0 z-[60] hidden items-center justify-center p-4';
+      builderModal.innerHTML = '<div class="absolute inset-0 bg-black/80" data-bclose></div>' +
+        '<div class="relative w-full max-w-md max-h-[90vh] overflow-y-auto rounded-lg border-2 border-hiviz bg-steel p-6">' +
+        '<button type="button" data-bclose class="absolute top-2 right-3 text-gray-400 hover:text-white text-3xl leading-none">&times;</button>' +
+        '<p class="font-display text-3xl uppercase text-white pr-8">Build Your Own Bundle</p>' +
+        '<p class="text-sm text-gray-300 mt-1">Pick any 3 or more items and save 10%.</p>' +
+        '<div id="bmRows" class="mt-4 divide-y divide-white/10"></div>' +
+        '<div id="bmFoot" class="mt-4 border-t border-white/15 pt-3"></div></div>';
+      document.body.appendChild(builderModal);
+      builderModal.querySelectorAll('[data-bclose]').forEach(x => x.addEventListener('click', closeBuilder));
+    }
+    function closeBuilder() { if (!builderModal) return; builderModal.classList.add('hidden'); builderModal.classList.remove('flex'); document.body.style.overflow = ''; }
+    function byoCalc() {
+      let sub = 0, count = 0;
+      byoEligible().forEach(p => { const q = byoQty[p.id] || 0; sub += p.price * q; count += q; });
+      const qualifies = count >= 3;
+      const total = qualifies ? Math.round(sub * 90) / 100 : sub;
+      return { sub, count, qualifies, total };
+    }
+    function renderBuilderRows() {
+      const rows = builderModal.querySelector('#bmRows');
+      rows.innerHTML = byoEligible().map(p => {
+        const q = byoQty[p.id] || 0;
+        const say = p.variants ? '<select data-say="' + p.id + '" class="mt-1 w-full bg-black/60 border border-white/25 rounded-sm px-2 py-1 text-xs text-white">' + p.variants.map((v, idx) => '<option value="' + idx + '"' + (((byoSaying[p.id] || 0) == idx) ? ' selected' : '') + '>' + v.label + '</option>').join('') + '</select>' : '';
+        return '<div class="flex items-center gap-3 py-2">' +
+          '<div class="w-12 h-12 rounded overflow-hidden border border-white/10 shrink-0"><img src="' + p.img + '" class="w-full h-full object-cover"></div>' +
+          '<div class="flex-1 min-w-0"><p class="text-sm font-semibold text-white leading-tight">' + p.name + '</p><p class="text-xs text-gray-400">' + fmt(p.price) + '</p>' + say + '</div>' +
+          '<div class="inline-flex items-center border border-white/20 rounded-sm shrink-0"><button type="button" data-bminus="' + p.id + '" class="w-8 h-8 grid place-items-center hover:bg-white/10 text-lg leading-none">-</button><span class="w-8 text-center text-sm text-white" data-bq="' + p.id + '">' + q + '</span><button type="button" data-bplus="' + p.id + '" class="w-8 h-8 grid place-items-center hover:bg-white/10 text-lg leading-none">+</button></div>' +
+          '</div>';
+      }).join('');
+      rows.querySelectorAll('[data-bplus]').forEach(b => b.addEventListener('click', () => { const id = b.dataset.bplus; byoQty[id] = (byoQty[id] || 0) + 1; updateBuilder(); }));
+      rows.querySelectorAll('[data-bminus]').forEach(b => b.addEventListener('click', () => { const id = b.dataset.bminus; byoQty[id] = Math.max(0, (byoQty[id] || 0) - 1); updateBuilder(); }));
+      rows.querySelectorAll('[data-say]').forEach(s => s.addEventListener('change', () => { byoSaying[s.dataset.say] = parseInt(s.value, 10) || 0; }));
+    }
+    function updateBuilder() {
+      byoEligible().forEach(p => { const n = builderModal.querySelector('[data-bq="' + p.id + '"]'); if (n) n.textContent = byoQty[p.id] || 0; });
+      renderBuilderFoot();
+    }
+    function renderBuilderFoot() {
+      const c = byoCalc();
+      const foot = builderModal.querySelector('#bmFoot');
+      let html = '<div class="flex justify-between text-sm text-gray-300"><span>Items</span><span>' + c.count + '</span></div>';
+      html += '<div class="flex justify-between text-sm text-gray-300"><span>Subtotal</span><span>' + fmt(c.sub) + '</span></div>';
+      if (c.qualifies) html += '<div class="flex justify-between text-sm text-hiviz font-semibold"><span>Bundle discount (10%)</span><span>-' + fmt(c.sub - c.total) + '</span></div>';
+      html += '<div class="flex justify-between text-lg font-bold text-white mt-1"><span>Total</span><span>' + fmt(c.total) + '</span></div>';
+      html += c.qualifies
+        ? '<button type="button" id="bmAdd" class="mt-3 w-full py-3 bg-hiviz hover:bg-hiviz-dark text-ink font-extrabold uppercase tracking-wide rounded-sm">Add bundle to cart</button>'
+        : '<button type="button" disabled class="mt-3 w-full py-3 bg-white/10 text-gray-400 font-extrabold uppercase tracking-wide rounded-sm cursor-not-allowed">Add ' + Math.max(0, 3 - c.count) + ' more to save 10%</button>';
+      html += '<p class="text-xs text-gray-400 mt-2">Postage worked out at checkout.</p>';
+      foot.innerHTML = html;
+      const addBtn = foot.querySelector('#bmAdd');
+      if (addBtn) addBtn.addEventListener('click', addByoBundle);
+    }
+    function addByoBundle() {
+      const c = byoCalc();
+      if (!c.qualifies) return;
+      const items = [];
+      byoEligible().forEach(p => {
+        const q = byoQty[p.id] || 0;
+        if (q > 0) { const it = { id: p.id, qty: q }; if (p.variants) it.saying = p.variants[byoSaying[p.id] || 0].label; items.push(it); }
+      });
+      const key = 'byo|' + items.map(i => i.id + ':' + i.qty + (i.saying ? ':' + i.saying : '')).join(',');
+      const line = cart.find(x => x.key === key);
+      if (line) line.qty++;
+      else cart.push({ id: 'byo', isByo: true, name: 'Build Your Own Bundle', sub: c.count + ' items', price: c.total, qty: 1, items, key, img: 'assets/ultimate-bundle.jpg' });
+      if (window.gtag) gtag('event', 'add_to_cart', { currency: 'AUD', value: c.total, items: [{ item_id: 'byo', item_name: 'Build Your Own Bundle', price: c.total, quantity: 1 }] });
+      closeBuilder();
+      renderCart();
+      openCart();
+    }
+    function openBuilder() {
+      if (!builderModal) buildBuilderModal();
+      byoQty = {}; byoSaying = {};
+      renderBuilderRows();
+      renderBuilderFoot();
+      builderModal.classList.remove('hidden'); builderModal.classList.add('flex');
+      document.body.style.overflow = 'hidden';
+    }
+
     el('cartBtn').onclick = openCart;
     el('closeCart').onclick = closeCart;
     overlay.onclick = closeCart;
@@ -624,7 +725,7 @@
         const res = await fetch('/.netlify/functions/create-checkout', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ cart: cart.map(c => ({ id: c.id, qty: c.qty, variant: c.variant, gift: c.gift, addon: c.addon })) })
+          body: JSON.stringify({ cart: cart.map(c => c.isByo ? ({ id: 'byo', qty: c.qty, items: c.items }) : ({ id: c.id, qty: c.qty, variant: c.variant, gift: c.gift, addon: c.addon })) })
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.url) throw new Error(data.error || 'Checkout unavailable');

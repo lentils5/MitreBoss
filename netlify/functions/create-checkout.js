@@ -33,13 +33,20 @@ function giftName(g) { return (g.type === 'koozie' && g.saying) ? GIFTS[g.type] 
 //  - box or bundle present  -> $30 flat (saw + hand tools ride along free)
 //  - else saw present       -> $15 flat (hand tools ride along free)
 //  - else hand tools only   -> $10 per 4 items (combined)
+function flatten(cart) {
+  const out = [];
+  for (const c of cart) {
+    if (c.id === 'byo' && Array.isArray(c.items)) c.items.forEach(it => out.push({ id: it.id, qty: it.qty * c.qty }));
+    else out.push({ id: c.id, qty: c.qty });
+  }
+  return out;
+}
 function postageFor(cart) {
-  if (!cart.length) return 0;
-  const hasBoxOrBundle = cart.some(c => c.id === 'mitre-boss' || c.id === 'boss-bundle' || c.id === 'ultimate-bundle');
-  if (hasBoxOrBundle) return 30;
-  const hasSaw = cart.some(c => c.id === 'saw');
-  if (hasSaw) return 15;
-  return Math.ceil(cart.reduce((s, c) => s + c.qty, 0) / 4) * 10;
+  const items = flatten(cart);
+  if (!items.length) return 0;
+  if (items.some(c => c.id === 'mitre-boss' || c.id === 'boss-bundle' || c.id === 'ultimate-bundle')) return 30;
+  if (items.some(c => c.id === 'saw')) return 15;
+  return Math.ceil(items.reduce((s, c) => s + c.qty, 0) / 4) * 10;
 }
 
 exports.handler = async (event) => {
@@ -55,15 +62,19 @@ exports.handler = async (event) => {
   // Parse + sanitise the cart (only known products, sane quantities).
   let cart;
   try {
+    const clampQty = (q) => Math.max(1, Math.min(99, parseInt(q, 10) || 1));
+    const san = (s) => typeof s === 'string' ? s.replace(/[\r\n]+/g, ' ').trim().slice(0, 80) : '';
     cart = (JSON.parse(event.body || '{}').cart || [])
-      .filter(c => c && CATALOG[c.id])
-      .map(c => ({
-        id: c.id,
-        qty: Math.max(1, Math.min(99, parseInt(c.qty, 10) || 1)),
-        variant: typeof c.variant === 'string' ? c.variant.replace(/[\r\n]+/g, ' ').trim().slice(0, 80) : '',
-        gift: parseGift(c.gift),
-        addon: parseGift(c.addon)
-      }));
+      .map(c => {
+        if (!c) return null;
+        if (c.id === 'byo' && Array.isArray(c.items)) {
+          const items = c.items.filter(x => x && CATALOG[x.id]).map(x => ({ id: x.id, qty: clampQty(x.qty), saying: san(x.saying) }));
+          return items.length ? { id: 'byo', qty: clampQty(c.qty), items } : null;
+        }
+        if (!CATALOG[c.id]) return null;
+        return { id: c.id, qty: clampQty(c.qty), variant: san(c.variant), gift: parseGift(c.gift), addon: parseGift(c.addon) };
+      })
+      .filter(Boolean);
   } catch (e) {
     return { statusCode: 400, body: JSON.stringify({ error: 'Could not read your cart.' }) };
   }
@@ -93,14 +104,22 @@ exports.handler = async (event) => {
   p.append('invoice_creation[invoice_data][footer]', 'Total price includes GST (10%). Thank you for supporting an Australian-made business.');
 
   let i = 0;
-  const addLine = (name, price, qty) => {
+  const addLine = (name, price, qty, description) => {
     p.append(`line_items[${i}][price_data][currency]`, 'aud');
     p.append(`line_items[${i}][price_data][product_data][name]`, name);
+    if (description) p.append(`line_items[${i}][price_data][product_data][description]`, description);
     p.append(`line_items[${i}][price_data][unit_amount]`, String(Math.round(price * 100)));
     p.append(`line_items[${i}][quantity]`, String(qty));
     i++;
   };
   for (const item of cart) {
+    if (item.id === 'byo') {
+      let sub = 0, tq = 0; const parts = [];
+      for (const it of item.items) { const pr = CATALOG[it.id]; sub += pr.price * it.qty; tq += it.qty; parts.push(it.qty + 'x ' + (it.id === 'koozie' && it.saying ? pr.name + ' (' + it.saying + ')' : pr.name)); }
+      const total = tq >= 3 ? Math.round(sub * 90) / 100 : sub;
+      addLine('Build Your Own Bundle' + (tq >= 3 ? ' (10% off)' : ''), total, item.qty, parts.join(', '));
+      continue;
+    }
     const prod = CATALOG[item.id];
     let name = item.variant ? prod.name + ' — ' + item.variant : prod.name;
     // Ultimate Bundle includes one free gift — named on the bundle line.
