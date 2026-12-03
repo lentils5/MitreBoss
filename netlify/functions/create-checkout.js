@@ -16,6 +16,7 @@ const CATALOG = {
   'four-inch':   { name: 'Mitre BOSS 4-Inch Stripper', price: 24.99 },
   'six-inch':    { name: 'Mitre BOSS 6-Inch Stripper', price: 26.99 },
   'small-tool':  { name: 'Mitre BOSS Small Tool',     price: 10.00 },
+  'koozie':      { name: 'Mitre BOSS Stubby Holder',  price: 20.00 },
 };
 
 // Mirrors the site's postage rules (one parcel, one rate — everything fits together):
@@ -46,7 +47,11 @@ exports.handler = async (event) => {
   try {
     cart = (JSON.parse(event.body || '{}').cart || [])
       .filter(c => c && CATALOG[c.id])
-      .map(c => ({ id: c.id, qty: Math.max(1, Math.min(99, parseInt(c.qty, 10) || 1)) }));
+      .map(c => ({
+        id: c.id,
+        qty: Math.max(1, Math.min(99, parseInt(c.qty, 10) || 1)),
+        variant: typeof c.variant === 'string' ? c.variant.replace(/[\r\n]+/g, ' ').trim().slice(0, 80) : ''
+      }));
   } catch (e) {
     return { statusCode: 400, body: JSON.stringify({ error: 'Could not read your cart.' }) };
   }
@@ -78,8 +83,9 @@ exports.handler = async (event) => {
   let i = 0;
   for (const item of cart) {
     const prod = CATALOG[item.id];
+    const lineName = item.variant ? prod.name + ' — ' + item.variant : prod.name;
     p.append(`line_items[${i}][price_data][currency]`, 'aud');
-    p.append(`line_items[${i}][price_data][product_data][name]`, prod.name);
+    p.append(`line_items[${i}][price_data][product_data][name]`, lineName);
     p.append(`line_items[${i}][price_data][unit_amount]`, String(Math.round(prod.price * 100)));
     p.append(`line_items[${i}][quantity]`, String(item.qty));
     i++;
