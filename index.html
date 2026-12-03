@@ -362,6 +362,21 @@
     ];
     const TIERS = PRODUCTS; // legacy alias
 
+    // Rich detail content shown when a product card is opened.
+    const DETAILS = {
+      'mitre-boss': { gallery: ['assets/mitreboss.jpg'], features: ['Embossed measurement markings', 'Built-in pencil sharpener', 'Magnets to hold your tape measure', 'Magnets to hold the saw', 'Dedicated tape holder', 'Dedicated pencil holder', 'Designed & made in Australia'] },
+      'saw': { gallery: ['assets/saw.jpg'], features: ['9 TPI — cuts cornice clean with no paper tears', 'Fits inside the Mitre BOSS box', 'Free with any box'] },
+      'two-inch': { gallery: ['assets/two-inch-display.jpg'], features: ['Hand-dressed by us for a true, clean edge', 'Spring steel sourced locally in Australia', 'Fits the Mitre BOSS handle'] },
+      'four-inch': { gallery: ['assets/strippers.jpg'], features: ['Hand-dressed by us for a true, clean edge', 'Spring steel sourced locally in Australia', 'Fits the Mitre BOSS handle'] },
+      'six-inch': { gallery: ['assets/strippers.jpg'], features: ['Hand-dressed by us for a true, clean edge', 'Spring steel sourced locally in Australia', 'Fits the Mitre BOSS handle'] },
+      'small-tool': { gallery: ['assets/small-tool.jpg'], features: ['Handy plasterer’s small tool', 'Designed & made in Australia'] },
+      'koozie': { gallery: ['assets/koozie-logo.jpg'], features: ['Mitre BOSS logo on the front', 'Choose from 6 cheeky sayings', 'Fits a standard can'] },
+      'boss-bundle': { giftMode: 'boss', gallery: ['assets/bundle-combo.jpg'], features: ['Box + Saw + 2-Inch + 2 Small Tools + 2 Pencils + Stickers', 'Save $25.98 vs buying separately', 'Option to add a koozie or knife for $10'] },
+      'ultimate-bundle': { giftMode: 'ultimate', gallery: ['assets/ultimate-bundle.jpg'], features: ['The lot: Box + Saw + 2-Inch + 4-Inch + 6-Inch + 2 Small Tools + 2 Pencils + Stickers', 'Save $37.96 vs buying separately', 'Comes with a FREE koozie or knife', 'Add the other one for just $10'] }
+    };
+    PRODUCTS.forEach(p => Object.assign(p, DETAILS[p.id] || {}));
+    PRODUCTS.push({ id: 'knife', name: 'Utility Knife', sub: 'Mitre BOSS folding knife', price: 18.95, tag: 'NEW', img: 'assets/knife-main.jpg', postNote: '+ $10 post for up to 4 &middot; free with a box', gallery: ['assets/knife-main.jpg', 'assets/knife-open.jpg', 'assets/knife-side.jpg'], features: ['Holds up to 8 spare blades on board', "Screw doesn't come all the way out — you won't lose it", 'Quick, safe blade changes', 'Designed & made in Australia'] });
+
     let cart = [];
     const fmt = n => '$' + n.toFixed(2);
     const el = id => document.getElementById(id);
@@ -382,42 +397,36 @@
             </div>
             <p class="font-display text-4xl text-white">${fmt(t.price)}</p>
             ${t.save ? `<p class="text-hiviz text-xs font-extrabold uppercase tracking-wide mt-1">Save ${fmt(t.save)} vs buying separately</p>` : ''}
-            <p class="text-xs text-gray-400 mt-1">AUD · ${t.postNote}</p>
-            ${t.variants ? `<select class="variant-select mt-3 w-full bg-black/70 border border-white/25 rounded-sm px-3 py-2 text-sm text-white" data-id="${t.id}" aria-label="Choose your saying">${t.variants.map((v, vi) => `<option value="${vi}">${v.label}</option>`).join('')}</select>` : ''}
-          </div>
+            <p class="text-xs text-gray-400 mt-1">AUD · ${t.postNote}</p>          </div>
           <button data-id="${t.id}" class="add-btn mt-5 w-full py-3 ${t.featured ? 'bg-hiviz hover:bg-hiviz-dark text-ink' : 'bg-white/10 hover:bg-white/20 text-white border border-white/15'} font-extrabold uppercase tracking-wide rounded-sm transition">
-            Add to Cart
+            View Details
           </button>
         </div>`).join('');
-      document.querySelectorAll('.variant-select').forEach(sel =>
-        sel.addEventListener('change', () => {
-          const prod = PRODUCTS.find(t => t.id === sel.dataset.id);
-          const card = sel.closest('[data-card]');
-          const img = card && card.querySelector('.card-img');
-          if (prod && prod.variants && img) img.src = prod.variants[sel.value].img;
-        })
-      );
       document.querySelectorAll('.add-btn').forEach(btn =>
-        btn.addEventListener('click', () => {
-          const card = btn.closest('[data-card]');
-          const sel = card && card.querySelector('.variant-select');
-          const prod = PRODUCTS.find(t => t.id === btn.dataset.id);
-          const variant = (sel && prod && prod.variants) ? prod.variants[sel.value].label : undefined;
-          addToCart(btn.dataset.id, variant);
-        })
+        btn.addEventListener('click', (e) => { e.stopPropagation(); openDetail(btn.dataset.id); })
+      );
+      document.querySelectorAll('[data-card]').forEach(card =>
+        card.addEventListener('click', (e) => { if (!e.target.closest('.add-btn')) openDetail(card.dataset.id); })
       );
     }
 
-    function addToCart(id, variant) {
+    function giftKey(g) { return g ? g.type + (g.saying ? ':' + g.saying : '') : ''; }
+    function giftLabelClient(g) { if (!g) return ''; const n = g.type === 'koozie' ? 'Stubby Holder' : 'Utility Knife'; return (g.type === 'koozie' && g.saying) ? n + ' — ' + g.saying : n; }
+    function addToCart(id, opts) {
+      opts = opts || {};
+      const variant = opts.variant || null;
+      const gift = opts.gift || null;
+      const addon = opts.addon || null;
       const tier = PRODUCTS.find(t => t.id === id);
       if (!tier) return;
-      const key = variant ? id + '|' + variant : id;
+      const key = [id, variant || '', giftKey(gift), giftKey(addon)].join('|');
       let img = tier.img;
       if (variant && tier.variants) { const v = tier.variants.find(x => x.label === variant); if (v) img = v.img; }
+      const price = tier.price + (addon ? 10 : 0);
       const line = cart.find(c => c.key === key);
       if (line) line.qty++;
-      else cart.push({ ...tier, qty: 1, variant: variant || null, key, img });
-      if (window.gtag) gtag('event', 'add_to_cart', { currency: 'AUD', value: tier.price, items: [{ item_id: tier.id, item_name: tier.name, price: tier.price, quantity: 1 }] });
+      else cart.push({ ...tier, qty: 1, price, variant, gift, addon, key, img });
+      if (window.gtag) gtag('event', 'add_to_cart', { currency: 'AUD', value: price, items: [{ item_id: tier.id, item_name: tier.name, price: price, quantity: 1 }] });
       renderCart();
       openCart();
     }
@@ -473,6 +482,8 @@
           <div class="flex-1 min-w-0">
             <p class="font-bold text-sm leading-tight text-white">${c.name}</p>
             ${c.variant ? `<p class="text-xs text-hiviz font-semibold">${c.variant}</p>` : ''}
+            ${c.gift ? `<p class="text-xs text-hiviz">+ Free gift: ${giftLabelClient(c.gift)}</p>` : ''}
+            ${c.addon ? `<p class="text-xs text-hiviz">+ Added: ${giftLabelClient(c.addon)} (+$10)</p>` : ''}
             <p class="text-xs text-gray-300">${c.sub} · ${fmt(c.price)}</p>
             <div class="flex items-center gap-3 mt-2">
               <div class="inline-flex items-center border border-white/20 rounded-sm">
@@ -523,10 +534,86 @@
       }
     }
 
+    // ---------- Product detail modal ----------
+    let detailModal = null;
+    function buildDetailModal() {
+      detailModal = document.createElement('div');
+      detailModal.id = 'detailModal';
+      detailModal.className = 'fixed inset-0 z-[60] hidden items-center justify-center p-4';
+      detailModal.innerHTML = '<div class="absolute inset-0 bg-black/80" data-close></div>' +
+        '<div class="relative w-full max-w-md max-h-[90vh] overflow-y-auto rounded-lg border-2 border-hiviz bg-steel p-6">' +
+        '<button type="button" data-close class="absolute top-2 right-3 text-gray-400 hover:text-white text-3xl leading-none">&times;</button>' +
+        '<div id="dmBody"></div></div>';
+      document.body.appendChild(detailModal);
+      detailModal.querySelectorAll('[data-close]').forEach(x => x.addEventListener('click', closeDetail));
+    }
+    function closeDetail() { if (!detailModal) return; detailModal.classList.add('hidden'); detailModal.classList.remove('flex'); document.body.style.overflow = ''; }
+    function koozieSayings() { const k = PRODUCTS.find(x => x.id === 'koozie'); return k && k.variants ? k.variants : []; }
+    function sayingSelectHtml(id) { return '<select id="' + id + '" class="w-full bg-black/60 border border-white/25 rounded-sm px-2 py-1 text-xs text-white mt-1">' + koozieSayings().map((v, i) => '<option value="' + i + '">' + v.label + '</option>').join('') + '</select>'; }
+    function readSaying(id) { const s = detailModal.querySelector('#' + id); const arr = koozieSayings(); return s ? arr[s.value].label : (arr[0] && arr[0].label); }
+    function openDetail(id) {
+      const p = PRODUCTS.find(t => t.id === id);
+      if (!p) return;
+      if (!detailModal) buildDetailModal();
+      const gallery = (p.gallery && p.gallery.length) ? p.gallery : [p.img];
+      const body = detailModal.querySelector('#dmBody');
+      const feats = (p.features || []).map(f => '<li class="flex gap-2"><span class="text-hiviz">✓</span><span>' + f + '</span></li>').join('');
+      let opts = '';
+      if (p.variants) opts += '<label class="block text-xs uppercase tracking-wide text-gray-400 mt-4 mb-1">Choose your saying</label><select id="dmVariant" class="w-full bg-black/60 border border-white/25 rounded-sm px-3 py-2 text-sm text-white">' + p.variants.map((v, i) => '<option value="' + i + '">' + v.label + '</option>').join('') + '</select>';
+      if (p.giftMode === 'ultimate') opts += '<div class="mt-4 rounded-md border border-hiviz/50 bg-black/40 p-3"><p class="text-hiviz font-extrabold uppercase text-xs tracking-wide mb-2">Your free gift</p><select id="dmGift" class="w-full bg-black/60 border border-white/25 rounded-sm px-3 py-2 text-sm text-white"><option value="koozie">Stubby Holder (koozie) — FREE</option><option value="knife">Utility Knife — FREE</option></select><div id="dmGiftSay"></div><label class="flex items-center gap-2 mt-3 text-sm text-white"><input type="checkbox" id="dmAddon"> Add the other one too <span class="text-hiviz font-bold">+$10</span></label><div id="dmAddonSay"></div></div>';
+      if (p.giftMode === 'boss') opts += '<div class="mt-4 rounded-md border border-white/20 bg-black/40 p-3"><p class="font-extrabold uppercase text-xs tracking-wide mb-2 text-white">Add a gift <span class="text-hiviz">+$10</span></p><select id="dmGift" class="w-full bg-black/60 border border-white/25 rounded-sm px-3 py-2 text-sm text-white"><option value="">No thanks</option><option value="koozie">Stubby Holder (koozie) +$10</option><option value="knife">Utility Knife +$10</option></select><div id="dmGiftSay"></div></div>';
+      body.innerHTML =
+        '<p class="font-display text-3xl uppercase text-white pr-8">' + p.name + '</p>' +
+        '<div class="rounded-md overflow-hidden aspect-square my-3 border border-white/10"><img id="dmMain" src="' + gallery[0] + '" alt="' + p.name + '" class="w-full h-full object-cover"></div>' +
+        (gallery.length > 1 ? '<div class="flex gap-2 mb-3">' + gallery.map((g, i) => '<button type="button" class="dm-thumb w-14 h-14 rounded border ' + (i === 0 ? 'border-hiviz' : 'border-white/20') + ' overflow-hidden" data-img="' + g + '"><img src="' + g + '" class="w-full h-full object-cover"></button>').join('') + '</div>' : '') +
+        '<p class="text-gray-300 text-sm">' + p.sub + '</p>' +
+        (feats ? '<ul class="text-sm text-gray-200 space-y-1 mt-3">' + feats + '</ul>' : '') +
+        opts +
+        '<p class="font-display text-3xl text-white mt-4" id="dmPrice">' + fmt(p.price) + '</p>' +
+        '<p class="text-xs text-gray-400">AUD · ' + p.postNote + '</p>' +
+        '<button type="button" id="dmAdd" class="mt-4 w-full py-3 bg-hiviz hover:bg-hiviz-dark text-ink font-extrabold uppercase tracking-wide rounded-sm">Add to Cart</button>';
+      body.querySelectorAll('.dm-thumb').forEach(b => b.addEventListener('click', () => { body.querySelector('#dmMain').src = b.dataset.img; body.querySelectorAll('.dm-thumb').forEach(x => x.classList.remove('border-hiviz')); b.classList.add('border-hiviz'); }));
+      const vsel = body.querySelector('#dmVariant');
+      if (vsel) vsel.addEventListener('change', () => { body.querySelector('#dmMain').src = p.variants[vsel.value].img; });
+      const gsel = body.querySelector('#dmGift');
+      const addon = body.querySelector('#dmAddon');
+      function refresh() {
+        if (p.giftMode === 'ultimate') {
+          const free = gsel.value;
+          body.querySelector('#dmGiftSay').innerHTML = free === 'koozie' ? sayingSelectHtml('dmGiftSel') : '';
+          const other = free === 'koozie' ? 'knife' : 'koozie';
+          body.querySelector('#dmAddonSay').innerHTML = (addon.checked && other === 'koozie') ? sayingSelectHtml('dmAddonSel') : '';
+          body.querySelector('#dmPrice').textContent = fmt(p.price + (addon.checked ? 10 : 0));
+        } else if (p.giftMode === 'boss') {
+          const t = gsel.value;
+          body.querySelector('#dmGiftSay').innerHTML = t === 'koozie' ? sayingSelectHtml('dmGiftSel') : '';
+          body.querySelector('#dmPrice').textContent = fmt(p.price + (t ? 10 : 0));
+        }
+      }
+      if (gsel) gsel.addEventListener('change', refresh);
+      if (addon) addon.addEventListener('change', refresh);
+      if (gsel) refresh();
+      body.querySelector('#dmAdd').addEventListener('click', () => {
+        const o = {};
+        if (p.variants && vsel) o.variant = p.variants[vsel.value].label;
+        if (p.giftMode === 'ultimate') {
+          const free = gsel.value;
+          o.gift = { type: free }; if (free === 'koozie') o.gift.saying = readSaying('dmGiftSel');
+          if (addon.checked) { const other = free === 'koozie' ? 'knife' : 'koozie'; o.addon = { type: other }; if (other === 'koozie') o.addon.saying = readSaying('dmAddonSel'); }
+        } else if (p.giftMode === 'boss') {
+          const t = gsel.value; if (t) { o.addon = { type: t }; if (t === 'koozie') o.addon.saying = readSaying('dmGiftSel'); }
+        }
+        closeDetail();
+        addToCart(p.id, o);
+      });
+      detailModal.classList.remove('hidden'); detailModal.classList.add('flex');
+      document.body.style.overflow = 'hidden';
+    }
+
     el('cartBtn').onclick = openCart;
     el('closeCart').onclick = closeCart;
     overlay.onclick = closeCart;
-    el('stickyAdd').onclick = () => addToCart('ultimate-bundle');
+    el('stickyAdd').onclick = () => openDetail('ultimate-bundle');
     el('checkoutBtn').onclick = async () => {
       if (!cart.length) return;
       const btn = el('checkoutBtn');
@@ -537,7 +624,7 @@
         const res = await fetch('/.netlify/functions/create-checkout', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ cart: cart.map(c => ({ id: c.id, qty: c.qty, variant: c.variant })) })
+          body: JSON.stringify({ cart: cart.map(c => ({ id: c.id, qty: c.qty, variant: c.variant, gift: c.gift, addon: c.addon })) })
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.url) throw new Error(data.error || 'Checkout unavailable');

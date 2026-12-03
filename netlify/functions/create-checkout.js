@@ -17,7 +17,17 @@ const CATALOG = {
   'six-inch':    { name: 'Mitre BOSS 6-Inch Stripper', price: 26.99 },
   'small-tool':  { name: 'Mitre BOSS Small Tool',     price: 10.00 },
   'koozie':      { name: 'Mitre BOSS Stubby Holder',  price: 20.00 },
+  'knife':       { name: 'Mitre BOSS Utility Knife',  price: 18.95 },
 };
+
+// Free gift / paid add-on items offered with the bundles.
+const GIFTS = { koozie: 'Mitre BOSS Stubby Holder', knife: 'Mitre BOSS Utility Knife' };
+function parseGift(g) {
+  if (!g || typeof g !== 'object' || !GIFTS[g.type]) return null;
+  const saying = typeof g.saying === 'string' ? g.saying.replace(/[\r\n]+/g, ' ').trim().slice(0, 80) : '';
+  return { type: g.type, saying };
+}
+function giftName(g) { return (g.type === 'koozie' && g.saying) ? GIFTS[g.type] + ' — ' + g.saying : GIFTS[g.type]; }
 
 // Mirrors the site's postage rules (one parcel, one rate — everything fits together):
 //  - box or bundle present  -> $30 flat (saw + hand tools ride along free)
@@ -50,7 +60,9 @@ exports.handler = async (event) => {
       .map(c => ({
         id: c.id,
         qty: Math.max(1, Math.min(99, parseInt(c.qty, 10) || 1)),
-        variant: typeof c.variant === 'string' ? c.variant.replace(/[\r\n]+/g, ' ').trim().slice(0, 80) : ''
+        variant: typeof c.variant === 'string' ? c.variant.replace(/[\r\n]+/g, ' ').trim().slice(0, 80) : '',
+        gift: parseGift(c.gift),
+        addon: parseGift(c.addon)
       }));
   } catch (e) {
     return { statusCode: 400, body: JSON.stringify({ error: 'Could not read your cart.' }) };
@@ -81,14 +93,23 @@ exports.handler = async (event) => {
   p.append('invoice_creation[invoice_data][footer]', 'Total price includes GST (10%). Thank you for supporting an Australian-made business.');
 
   let i = 0;
+  const addLine = (name, price, qty) => {
+    p.append(`line_items[${i}][price_data][currency]`, 'aud');
+    p.append(`line_items[${i}][price_data][product_data][name]`, name);
+    p.append(`line_items[${i}][price_data][unit_amount]`, String(Math.round(price * 100)));
+    p.append(`line_items[${i}][quantity]`, String(qty));
+    i++;
+  };
   for (const item of cart) {
     const prod = CATALOG[item.id];
-    const lineName = item.variant ? prod.name + ' — ' + item.variant : prod.name;
-    p.append(`line_items[${i}][price_data][currency]`, 'aud');
-    p.append(`line_items[${i}][price_data][product_data][name]`, lineName);
-    p.append(`line_items[${i}][price_data][unit_amount]`, String(Math.round(prod.price * 100)));
-    p.append(`line_items[${i}][quantity]`, String(item.qty));
-    i++;
+    let name = item.variant ? prod.name + ' — ' + item.variant : prod.name;
+    // Ultimate Bundle includes one free gift — named on the bundle line.
+    if (item.id === 'ultimate-bundle' && item.gift) name += '  [incl. FREE ' + giftName(item.gift) + ']';
+    addLine(name, prod.price, item.qty);
+    // Paid +$10 add-on gift (both bundles).
+    if ((item.id === 'ultimate-bundle' || item.id === 'boss-bundle') && item.addon) {
+      addLine(giftName(item.addon) + ' (bundle add-on)', 10, item.qty);
+    }
   }
 
   // Shipping as selectable options: Australia uses the dynamic domestic rule;
